@@ -1,184 +1,193 @@
-## 1\. Core Architecture
+This is the definitive **Design & Implementation Guide** for StylePrune.
 
-The system operates in three distinct phases (Pipeline):
+It is structured specifically to guide you—someone new to parsing and CLIs—through the "Why," "What," and "How." You can use this document as your roadmap.
 
-1.  **The Indexer (Graph Builder):** Maps file relationships (Imports, Partials).
-2.  **The Extractor (Static Analysis):**
-    - **JS/TS:** Extracts `className` strings, `styles.usage`, and dynamic patterns.
-    - **SCSS:** Parses files into a Dependency Tree (AST) rather than flat text.
-3.  **The Resolver (Tree Shaking):** Compares usage against definitions and prunes the SCSS AST.
+-----
 
-### High-Level Data Flow
+# StylePrune: Design & Implementation Guide
 
-```mermaid
-[File System] -> [Indexer] -> [Dependency Graph]
-      |
-      v
-[Extractor] -> [JS Usage Evidence] + [SCSS Definition Tree]
-      |
-      v
-[Resolver] -> [Mark & Sweep Logic] -> [Pruned SCSS AST] -> [Write File]
+**Version:** 2.0 (The Source of Truth)
+**Strategy:** Acceptance-Test Driven Development (ATDD)
+
+-----
+
+## Part 1: Essential Complexity (The Why)
+
+### The Core Problem
+
+We want to remove unused CSS, but CSS in a modern web app is not just a list of strings; it is a **Dependency Graph**.
+
+1.  **JS side is Dynamic:** We don't always know the exact class name (e.g., `` `user-${status}` ``).
+2.  **SCSS side is Structural:** Removing a parent selector breaks its children. Removing a mixin breaks the files that include it.
+
+### The Solution: The 3-Stage Pipeline
+
+To solve this safely, we cannot just regex-replace files. We must build a compiler-like pipeline:
+
+1.  **The Indexer (Map the Territory):**
+      * *Why:* We need to know which JS file uses which SCSS file.
+      * *Output:* A Graph of file relationships.
+2.  **The Extractor (Gather Evidence):**
+      * *Why:* We need to find every potential class name used in JS (Evidence) and convert SCSS text into a structured Tree (Definitions).
+      * *Output:* Usage Lists (from JS) and ASTs (Abstract Syntax Trees from SCSS).
+3.  **The Resolver (The Judge):**
+      * *Why:* We compare Evidence against Definitions.
+      * *Logic:* "If a child node is used, its parent must live." "If a node contains `#{...}`, it is volatile and must live."
+
+-----
+
+## Part 2: Implementation Strategy (The What)
+
+Here is the strategy to handle the specific constraints we discussed.
+
+### 1\. The Strategy for Files
+
+  * **CSS Modules (`.module.scss`):** **Strict Mode.**
+      * We map `import styles from './A'` directly to `A.module.scss`.
+      * We only keep classes explicitly referenced (e.g., `styles.container`).
+  * **Globals & Partials (`.scss`):** **Loose Mode.**
+      * We collect *all* string literals found in *any* JS file into a **Global Safelist**.
+      * If a class in a global file matches anything in the Safelist, we keep it.
+
+### 2\. The Strategy for "Dynamic" CSS
+
+  * **Interpolation (`.btn-#{theme}`):** **Volatile Safety.**
+      * If our parser sees `#{...}` inside a selector, we mark that node as **VOLATILE**.
+      * **Rule:** Volatile nodes are *never* deleted. (Better to keep unused CSS than break the build).
+  * **Parent Reference (`&--active`):** **Context Resolution.**
+      * We cannot check if `&--active` is used. We must resolve it to `.btn--active` first using the parent's context.
+
+### 3\. The Strategy for "Dynamic" JS
+
+  * **String Construction (`user-${id}`):** **Pattern Matching.**
+      * We extract the static part: `user-`.
+      * We convert it to a Regex: `^user-.*`.
+      * Any SCSS class matching this regex is kept.
+
+-----
+
+## Part 3: Implementation Details (The How)
+
+This section defines exactly how we code this in Go.
+
+### 3.1 Folder Structure
+
+We separate the "Brain" (Logic) from the "Face" (CLI).
+
+```text
+styleprune/
+├── acceptance/          # High-level tests (The "Contract")
+├── cmd/styleprune/      # The entry point (main.go)
+├── pkg/
+│   ├── parser/          # Turn Text -> Tree (SCSS & JS)
+│   ├── analyzer/        # The Logic (Graph & Usage Finding)
+│   └── compiler/        # The Surgeon (Pruning the Tree)
+└── go.mod
 ```
 
-## 2\. Key Concepts & Definitions
+### 3.2 Data Structures (The Mental Model)
 
-To handle the complexity of SCSS, we define the following specific concepts:
-
-- **Volatile Node:** Any SCSS rule containing interpolation that cannot be safely resolved (e.g., `.#{$variable}`). **Strategy:** Always Keep.
-- **Scope Context:** A state object passed recursively during AST traversal to resolve `&` (Parent Selector) and `$var` (Local Variables).
-- **Symbol Dependency:** An internal link where one CSS rule relies on another (e.g., `@extend .btn`, `@include mixin`). Usage of the child implies usage of the dependency.
-- **Structural Ancestor:** A parent node (e.g., `.nav { ... }`) that is unused itself, but contains a used child (`.item`). **Strategy:** Keep the shell (selector and braces), prune the direct properties.
-- **Loose Mode (Global):** For global SCSS files, if a class matches _any_ string found in the entire JS codebase, it is kept.
-- **Strict Mode (Modules):** For `.module.scss`, a class is kept _only_ if explicitly imported and referenced by the specific JS file.
-
-## 3\. Data Structures (Go)
-
-These structures define the "Mental Model" for the implementation.
-
-### 3.1 The Dependency Graph
-
-```go
-type FileID string // Absolute Path
-
-type FileType int
-const (
-    TypeJS FileType = iota
-    TypeModuleSCSS
-    TypeGlobalSCSS
-    TypePartialSCSS
-)
-
-type FileNode struct {
-    ID      FileID
-    Type    FileType
-    Imports []FileID // Files this file depends on
-}
-```
-
-### 3.2 The SCSS AST Node (The "Tree")
+**A. The SCSS Tree Node (`pkg/parser/node.go`)**
+This is the most important struct. It represents one "block" of SCSS.
 
 ```go
 type NodeType int
 const (
     NodeRoot NodeType = iota
-    NodeRule // .class, #id, element
-    NodeProp // color: red;
-    NodeAtRule // @media, @keyframes
+    NodeRule     // .class { ... }
+    NodeProp     // color: red;
+    NodeAtRule   // @media ...
 )
 
-type ScssNode struct {
-    Type         NodeType
-    RawSelector  string      // The text as it appears: "&__element"
-    ResolvedSelector string  // The computed text: ".block__element"
-
-    // State Flags
-    IsVolatile   bool        // True if selector has #{...}
-    IsUsed       bool        // True if matched in JS
-    IsAncestor   bool        // True if a child is used (keep shell)
-
-    // Graph Connections
-    Dependencies []string    // Names of classes extended/included here
-
-    // Tree
-    Parent       *ScssNode
-    Children     []*ScssNode
-    Properties   []string    // Raw property lines
+type Node struct {
+    Type     NodeType
+    Selector string   // Raw: "&__item"
+    Content  string   // Body: "color: red;"
+    
+    Children []*Node  // Nested rules
+    Parent   *Node    // Pointer up (essential for "Structure Ancestors")
+    
+    // Analysis Flags (Populated later)
+    IsVolatile  bool  // True if contains #{}
+    ShouldKeep  bool  // The final decision
 }
 ```
 
-### 3.3 The Scope Context (For Traversal)
+**B. The Scope Context (passed during traversal)**
 
 ```go
-type ScopeContext struct {
-    ParentSelector string            // To resolve '&'
-    LocalVars      map[string]string // To resolve '#{$var}'
-    FileID         FileID            // Current File Context
+type Context struct {
+    ResolvedParentName string // The calculated name (e.g., ".card")
 }
 ```
 
-## 4\. Algorithmic Logic
+### 3.3 The Algorithms
 
-### 4.1 SCSS Resolution Logic
+**Algorithm 1: The Accumulating Parser**
+*Tools:* `tdewolff/parse/v2/css` (Lexer).
+*Problem:* The lexer gives a stream of tokens. We need a Tree.
+*Logic:*
 
-**Problem:** How to match `&__text` or `#{$type}-btn` against JS `className="alert-btn"`.
+1.  Create a buffer string.
+2.  Loop through tokens.
+3.  Append text to buffer.
+4.  If Token == `{`:
+      * Create `NodeRule`. Set `Selector = buffer`.
+      * Push to Stack. Clear buffer.
+5.  If Token == `;`:
+      * Create `NodeProp`. Set `Content = buffer`.
+      * Add to current Parent. Clear buffer.
+6.  If Token == `}`:
+      * Pop from Stack (Go up one level).
 
-1.  **Parent Resolution (`&`):**
-    - On entering a node, `CurrentSelector = Replace('&', Context.ParentSelector, Node.RawSelector)`.
-    - Pass `CurrentSelector` down to children.
-2.  **Variable Resolution (`$var`):**
-    - Attempt to find `$var` in `Context.LocalVars`.
-    - _Found:_ Substitute string.
-    - _Not Found:_ Convert to Regex Wildcard (e.g., `#{$type}-btn` -\> `.*-btn`).
-    - _Action:_ If it becomes a Regex, search **Global Usage List** for matches. If matches found, mark `IsUsed = true`.
+**Algorithm 2: The Mark-and-Sweep Pruner**
+*Phase 1 (Mark):* Traverse the Tree recursively.
 
-### 4.2 The "Mark & Sweep" Pruning Strategy
+1.  Resolve Selector (e.g., `&` -\> `.parent`).
+2.  Check if Selector exists in **UsageList**.
+3.  If Match OR `IsVolatile`: Mark `ShouldKeep = true`.
+4.  If Marked: Walk up to `Parent`, mark `Parent` as `ShouldKeep = true` (Structural preservation).
 
-**Phase 1: Mark (Bottom-Up)**
+*Phase 2 (Sweep):*
 
-1.  Identify **Roots of Liveness**:
-    - Classes found in JS (Exact Match).
-    - Classes matching Regex patterns (Dynamic Match).
-    - Volatile Nodes (Safety Fallback).
-2.  **Propagate Dependencies:**
-    - If Node A is `USED`, and A `@extends` B, mark B as `USED`.
-3.  **Propagate Ancestry:**
-    - If Node A is `USED`, mark `A.Parent` as `REQUIRED_ANCESTOR`.
+1.  Walk the Tree.
+2.  If `ShouldKeep == false`: Remove Node.
+3.  If `ShouldKeep == true`: Write to output string.
 
-**Phase 2: Sweep (Top-Down)**
+-----
 
-1.  Traverse the AST.
-2.  **Condition:**
-    - `IsUsed == true`: Keep Node, Keep Properties, Visit Children.
-    - `IsAncestor == true`: Keep Node (Shell), **Delete Properties**, Visit Children.
-    - `IsUsed == false` && `IsAncestor == false`: **Delete Node**.
+## Part 4: The Execution Plan (TDD)
 
-## 5\. Implementation Roadmap (TDD)
+We will build this layer by layer. **Do not jump ahead.**
 
-We will build this progressively.
+### Stage 1: The Flat Pruner (Current Goal)
 
-### [ ] Stage 1: The Skeleton & Parser
+  * **Objective:** Parse a basic CSS file (no nesting) and remove unused classes.
+  * **Acceptance Test:** `TestPrune_FlatFile` (Input: `.a {}, .b {}`. Used: `a`. Output: `.a {}`).
+  * **Implementation Steps:**
+    1.  Define `Node` struct.
+    2.  Implement `ParseSCSS` (Text -\> Tree).
+    3.  Implement `Prune` (Tree + List -\> Tree).
+    4.  Implement `String` (Tree -\> Text).
 
-- **Goal:** Parse a nested SCSS file into the `ScssNode` tree and reconstruct it back to string.
-- **Test:** Input nested SCSS -\> Parse -\> `String()` -\> Output equals Input.
-- **Focus:** Correctly handling `{`, `}`, and `;` accumulation.
+### Stage 2: The Nested Pruner
 
-### [ ] Stage 2: Basic Pruning (Exact Match)
+  * **Objective:** Handle `.parent { .child {} }`.
+  * **Logic:** If `.child` is used, `.parent` must stay.
+  * **Acceptance Test:** `TestPrune_NestedFile`.
 
-- **Goal:** Remove unused classes in a flat file.
-- **Test:**
-  - SCSS: `.a { color: red } .b { color: blue }`
-  - Mock JS Usage: `["a"]`
-  - Output: `.a { color: red }`
+### Stage 3: The Context Resolver
 
-### [ ] Stage 3: Nested Pruning (Ancestry)
+  * **Objective:** Handle `&` parent references.
+  * **Logic:** Implement the `Context` struct to pass resolved names down the tree.
+  * **Acceptance Test:** `TestPrune_ParentRef`.
 
-- **Goal:** Handle `REQUIRED_ANCESTOR`.
-- **Test:**
-  - SCSS: `.nav { padding: 10px; .item { color: red; } }`
-  - Mock JS Usage: `["item"]`
-  - Output: `.nav { .item { color: red; } }` (Note: `padding` might be removed if we get granular, or kept if we decide `REQUIRED_ANCESTOR` keeps props for safety. _Decision: Keep props for MVP safety_).
+### Stage 4: The Safety Valve
 
-### [ ] Stage 4: Context Resolution (& and Vars)
+  * **Objective:** Handle interpolation `#{}`.
+  * **Logic:** Detect `#{` in parser, set `IsVolatile`, ensure Pruner never deletes `IsVolatile` nodes.
 
-- **Goal:** Resolve `&` and interpolation.
-- **Test:**
-  - SCSS: `.card { &--active { ... } }`
-  - Mock JS Usage: `["card--active"]`
-  - Output: Block kept.
+### Stage 5: Real JS Extraction
 
-### [ ] Stage 5: The JS Extractor & Graph
-
-- **Goal:** Parse actual `.tsx` files to generate usage lists.
-- **Test:**
-  - Input: `Component.tsx` with `styles.header` and `className="global-btn"`.
-  - Output: `ModuleUsage: ["header"]`, `GlobalUsage: ["global-btn"]`.
-
-## 6\. Constraints & Edge Case Handling
-
-| Constraint                 | Strategy                                                                                                                      |
-| :------------------------- | :---------------------------------------------------------------------------------------------------------------------------- |
-| **Interpolation** `#{...}` | Treat as **Volatile** (Keep) OR Resolve to Regex if variable is known.                                                        |
-| **Mixins / Extends**       | Tracked via **Symbol Dependency**. If caller is used, mixin is used.                                                          |
-| **Dynamic JS Class**       | E.g., `` `tab-${current}` ``. Extracted as Regex `^tab-.*`. Matches safelist SCSS.                                            |
-| **Indirect Props**         | `containerClass="..."`. Scanner extracts **all** string literals in JSX, not just `className`.                                |
-| **15k LOC Global File**    | Parsed once into Tree. Pruning logic is O(N) where N is number of nodes. Go's parallel file processing handles the I/O speed. |
+  * **Objective:** Connect to real `.tsx` files.
+  * **Logic:** Use `esbuild` or Regex to scan `.tsx` and feed the **UsageList**.
