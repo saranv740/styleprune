@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alecthomas/assert/v2"
 	"github.com/saranv740/internal/resolver"
 )
 
@@ -26,14 +27,14 @@ func setUpTempDir(t *testing.T, files map[string]string) string {
 func assertStringContains(t testing.TB, haystack, needle string) {
 	t.Helper()
 	if !strings.Contains(haystack, needle) {
-		t.Errorf("output expected to have %s, but it not contains %s\n", needle, haystack)
+		t.Errorf("output expected to have %q, got: %q\n", needle, haystack)
 	}
 }
 
 func assertStringNotContains(t testing.TB, haystack, needle string) {
 	t.Helper()
 	if strings.Contains(haystack, needle) {
-		t.Errorf("output expected not to have %s, but it contains %s\n", needle, haystack)
+		t.Errorf("output expected not to have %q, got: %q\n", needle, haystack)
 	}
 }
 
@@ -45,7 +46,7 @@ func TestPruneBasic(t *testing.T) {
 	color: blue;
 }
 .unused-class {
-	color: blue;
+	color: red;
 }
 .another-used {
 	margin: 10px;
@@ -73,7 +74,62 @@ func TestPruneBasic(t *testing.T) {
 
 	output := string(prunedContent)
 
-	assertStringContains(t, output, ".used-class")
-	assertStringContains(t, output, ".another-used")
-	assertStringNotContains(t, output, ".unused-class")
+	assert.Contains(t, output, ".used-class")
+	assert.Contains(t, output, "color: blue;")
+	assert.Contains(t, output, "margin: 10px;")
+	assert.Contains(t, output, ".another-used")
+
+	assert.NotContains(t, output, "color: red;")
+	assert.NotContains(t, output, ".unused-class")
+}
+
+func TestPruningWithAncestor(t *testing.T) {
+	files := map[string]string{
+		"nested.scss": `
+.parent {
+	padding: 20px;
+
+	.used-child {
+		color: red;
+		margin: auto;
+	}
+
+	.unused-child {
+		color: blue;
+	}
+}
+
+.unused-parent {
+	font-size: 28px;
+
+	.unused-child-two {
+		font-family: 'roboto';
+	}
+}
+		`,
+	}
+
+	tempDir := setUpTempDir(t, files)
+	targetPath := filepath.Join(tempDir, "nested.scss")
+
+	mockUsedClasses := map[string]bool{
+		".used-child": true,
+	}
+
+	err := resolver.PruneFile(targetPath, mockUsedClasses)
+	if err != nil {
+		t.Fatalf("Prune failed with error: %v", err)
+	}
+
+	prunedContent, err := os.ReadFile(targetPath)
+	if err != nil {
+		t.Fatalf("Error in reading pruned file: %v", err)
+	}
+
+	output := string(prunedContent)
+	assertStringContains(t, output, ".parent")
+	assertStringContains(t, output, ".used-child")
+	assertStringNotContains(t, output, ".unused-parent")
+	assertStringNotContains(t, output, ".unused-child")
+	assertStringNotContains(t, output, ".unused-child-two")
 }

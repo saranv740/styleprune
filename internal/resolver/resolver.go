@@ -1,6 +1,7 @@
 package resolver
 
 import (
+	"fmt"
 	"os"
 
 	"github.com/saranv740/internal/parser"
@@ -24,25 +25,49 @@ func PruneFile(path string, usedClasses map[string]bool) error {
 
 	// remove unused classes
 	pruneNode(root, usedClasses)
+	fmt.Println("root", root)
 
 	// write back to the file
 	return os.WriteFile(path, []byte(root.String()), 0644)
 }
 
-// pruneNode modifies the node's children
-func pruneNode(root *parser.Node, usedClasses map[string]bool) {
-	var keptChildren []*parser.Node
-
-	for _, c := range root.Children {
-		// If it's a rule check whether it is used.
-		if c.Type == parser.RuleNode {
-			if usedClasses[c.Selector] {
-				keptChildren = append(keptChildren, c)
-			}
-		} else {
-			keptChildren = append(keptChildren, c)
-		}
+// pruneNode modifies the node's children, also returns true is any of the node's children is used
+func pruneNode(node *parser.Node, usedClasses map[string]bool) bool {
+	// If node is property it is kept, e.g, padding: 20px
+	if node.Type == parser.PropNode {
+		return true
 	}
 
-	root.Children = keptChildren
+	var keptChildren []*parser.Node
+	anyChildUsed := false
+
+	for _, ch := range node.Children {
+		// If it's a rule check whether it is used.
+		childIsKept := pruneNode(ch, usedClasses)
+
+		if childIsKept {
+			keptChildren = append(keptChildren, ch)
+
+			// If child, is a rule node and used, the ancestor must be kept
+			if ch.Type == parser.RuleNode || ch.Type == parser.AtRuleNode {
+				anyChildUsed = true
+			}
+		}
+
+	}
+
+	// update the node's children
+	node.Children = keptChildren
+
+	// RootNode must always be kept
+	if node.Type == parser.RootNode {
+		return true
+	}
+
+	// the class itself is directly used
+	explicitlyUsed := usedClasses[node.Selector]
+	// the child is used so the class must be kept
+	structurallyNeeded := anyChildUsed
+
+	return explicitlyUsed || structurallyNeeded
 }

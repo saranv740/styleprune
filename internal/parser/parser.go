@@ -25,8 +25,8 @@ func ParseSCSS(reader io.Reader) (*Node, error) {
 			break
 		}
 
-		// Ignore comments and white spaces
-		if tt == css.CommentToken || tt == css.WhitespaceToken {
+		// Ignore comments
+		if tt == css.CommentToken {
 			continue
 		}
 
@@ -42,6 +42,21 @@ func ParseSCSS(reader io.Reader) (*Node, error) {
 			}
 			current.Children = append(current.Children, ruleNode)
 			current = ruleNode
+			continue
+		}
+
+		if tt == css.SemicolonToken {
+			// Write the semicolon to the buffer, it should be preserved to make css property valid
+			textBuf.Write(text)
+			prop := textBuf.String()
+			textBuf.Reset()
+
+			propNode := &Node{
+				Type:    PropNode,
+				Parent:  current,
+				Content: prop,
+			}
+			current.Children = append(current.Children, propNode)
 			continue
 		}
 

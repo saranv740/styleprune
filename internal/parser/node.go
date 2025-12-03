@@ -37,12 +37,16 @@ func (n *Node) String() string {
 
 	// If node is prop node render it directly
 	if n.Type == PropNode {
-		sb.WriteString(" " + n.Content + "\n")
+		sb.WriteString(n.Content + "\n")
 	}
 
 	// If node is rule node render it inside braces like Selector { Children }
 	if n.Type == RuleNode || n.Type == AtRuleNode {
-		sb.WriteString(n.Selector + " {\n")
+		if len(n.Children) > 0 && n.Children[0].Type == RuleNode {
+			sb.WriteString(n.Selector + " {\n")
+		} else {
+			sb.WriteString(n.Selector + " {")
+		}
 
 		for _, c := range n.Children {
 			sb.WriteString(c.String())
