@@ -3,6 +3,7 @@ package resolver
 import (
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/saranv740/internal/parser"
 )
@@ -25,7 +26,7 @@ func PruneFile(path string, usedClasses map[string]bool) error {
 
 	// remove unused classes
 	pruneNode(root, usedClasses)
-	fmt.Println("root", root)
+	fmt.Println("root ", root)
 
 	// write back to the file
 	return os.WriteFile(path, []byte(root.String()), 0644)
@@ -64,10 +65,29 @@ func pruneNode(node *parser.Node, usedClasses map[string]bool) bool {
 		return true
 	}
 
+	// build the selector if it contains '&'
+	fullSelector := buildFullSelector(node)
 	// the class itself is directly used
-	explicitlyUsed := usedClasses[node.Selector]
+	explicitlyUsed := usedClasses[fullSelector]
 	// the child is used so the class must be kept
 	structurallyNeeded := anyChildUsed
 
 	return explicitlyUsed || structurallyNeeded
+}
+
+// buildFullSelector parses the selector that contains & by resolving the parent recursively.
+// Eg .nav {&--item{}} resolves to .nav--item {}
+func buildFullSelector(node *parser.Node) string {
+	if node.Parent == nil || node.Parent.Type == parser.RootNode {
+		return node.Selector
+	}
+
+	// if current node has '&' in it's selector replace it
+	if strings.Contains(node.Selector, "&") {
+		parentSelector := buildFullSelector(node.Parent)
+		return strings.ReplaceAll(node.Selector, "&", parentSelector)
+	}
+
+	// else return a selector directly like .nav
+	return node.Selector
 }

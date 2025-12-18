@@ -35,7 +35,6 @@ func TestParseSCSSProps(t *testing.T) {
 }`
 	root, err := ParseSCSS(strings.NewReader(rawScss))
 	assert.NoError(t, err)
-	fmt.Println(root.String())
 
 	if len(root.Children) != 1 {
 		t.Fatalf("expected 1 top level rule, got: %d\n", len(root.Children))

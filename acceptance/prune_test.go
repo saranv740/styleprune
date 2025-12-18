@@ -3,7 +3,6 @@ package prune_test
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
@@ -22,20 +21,6 @@ func setUpTempDir(t *testing.T, files map[string]string) string {
 	}
 
 	return tempDir
-}
-
-func assertStringContains(t testing.TB, haystack, needle string) {
-	t.Helper()
-	if !strings.Contains(haystack, needle) {
-		t.Errorf("output expected to have %q, got: %q\n", needle, haystack)
-	}
-}
-
-func assertStringNotContains(t testing.TB, haystack, needle string) {
-	t.Helper()
-	if strings.Contains(haystack, needle) {
-		t.Errorf("output expected not to have %q, got: %q\n", needle, haystack)
-	}
 }
 
 // Tests basic flat file pruning
@@ -127,9 +112,47 @@ func TestPruningWithAncestor(t *testing.T) {
 	}
 
 	output := string(prunedContent)
-	assertStringContains(t, output, ".parent")
-	assertStringContains(t, output, ".used-child")
-	assertStringNotContains(t, output, ".unused-parent")
-	assertStringNotContains(t, output, ".unused-child")
-	assertStringNotContains(t, output, ".unused-child-two")
+	assert.Contains(t, output, ".parent")
+	assert.Contains(t, output, ".used-child")
+	assert.NotContains(t, output, ".unused-parent")
+	assert.NotContains(t, output, ".unused-child")
+	assert.NotContains(t, output, ".unused-child-two")
+}
+
+func TestPruningWithAmpersand(t *testing.T) {
+	files := map[string]string{
+		"ampersand.scss": `
+.btn {
+	display: block;
+	&--active {
+		color: green;
+	}
+	&--disabled {
+		color: gray;
+	}
+}
+		`,
+	}
+
+	tempDir := setUpTempDir(t, files)
+	targetPath := filepath.Join(tempDir, "ampersand.scss")
+
+	mockUsedClasses := map[string]bool{
+		".btn--active": true,
+	}
+
+	err := resolver.PruneFile(targetPath, mockUsedClasses)
+	if err != nil {
+		t.Fatalf("Prune failed with error: %v\n", err)
+	}
+
+	prunedContent, err := os.ReadFile(targetPath)
+	if err != nil {
+		t.Fatalf("Error in reading pruned file: %v\n", err)
+	}
+
+	output := string(prunedContent)
+	assert.Contains(t, output, ".btn")
+	assert.Contains(t, output, "&--active")
+	assert.NotContains(t, output, "&--disabled")
 }
