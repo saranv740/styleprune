@@ -3,156 +3,87 @@ package prune_test
 import (
 	"os"
 	"path/filepath"
+	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/alecthomas/assert/v2"
 	"github.com/saranv740/internal/resolver"
 )
 
-func setUpTempDir(t *testing.T, files map[string]string) string {
-	tempDir := t.TempDir()
+// normalizeWS collapses white spaces while preserving line breaks
+func normalizeWS(input string) string {
+	var result []string
+	lines := strings.Split(input, "\n")
+	regex := regexp.MustCompile(`[ \t]+`)
 
-	for name, content := range files {
-		path := filepath.Join(tempDir, name)
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		trimmed = regex.ReplaceAllString(trimmed, " ")
 
-		if err := os.WriteFile(path, []byte(content), 0644); err != nil {
-			t.Fatalf("Failed to write to temp file %s: %v\n", name, err)
+		if trimmed != "" {
+			result = append(result, trimmed)
 		}
 	}
 
-	return tempDir
+	return strings.Join(result, "\n")
 }
 
-// Tests basic flat file pruning
-func TestPruneBasic(t *testing.T) {
-	files := map[string]string{
-		"styles.scss": `
-.used-class {
-	color: blue;
-}
-.unused-class {
-	color: red;
-}
-.another-used {
-	margin: 10px;
-}
-`,
-	}
-
-	mockUsedClasses := map[string]bool{
-		".used-class":   true,
-		".another-used": true,
-	}
-
-	tempDir := setUpTempDir(t, files)
-	targetPath := filepath.Join(tempDir, "styles.scss")
-
-	err := resolver.PruneFile(targetPath, mockUsedClasses)
+func TestPrune(t *testing.T) {
+	testCases, err := os.ReadDir("testdata")
 	if err != nil {
-		t.Fatalf("Prune failed with error: %v", err)
+		t.Fatalf("testdata reading failed with error: %v\n", err)
 	}
 
-	prunedContent, err := os.ReadFile(targetPath)
-	if err != nil {
-		t.Fatalf("Failed to read pruned file: %v", err)
+	for _, tc := range testCases {
+		if !tc.IsDir() {
+			continue
+		}
+
+		t.Run(tc.Name(), func(t *testing.T) {
+			dir := filepath.Join("testdata", tc.Name())
+
+			// read the input data for each directory
+			input, err := os.ReadFile(filepath.Join(dir, "input.scss"))
+			assert.NoError(t, err)
+
+			expected, err := os.ReadFile(filepath.Join(dir, "expected.scss"))
+			assert.NoError(t, err)
+
+			usedRaw, err := os.ReadFile(filepath.Join(dir, "used.txt"))
+			assert.NoError(t, err)
+
+			// construct used classes map
+			usedClasses := make(map[string]bool)
+			for _, line := range strings.Split(string(usedRaw), "\n") {
+				trimmed := strings.TrimSpace(line)
+				if trimmed != "" {
+					usedClasses[trimmed] = true
+				}
+			}
+
+			// save output in temporary directory
+			tmpPath := filepath.Join(t.TempDir(), "output.scss")
+			os.WriteFile(tmpPath, input, 0644)
+
+			// prune the temporary file
+			err = resolver.PruneFile(tmpPath, usedClasses)
+			if err != nil {
+				t.Fatalf("Prune failed with error: %v\n", err)
+			}
+
+			// read the pruned file
+			prunedContent, err := os.ReadFile(tmpPath)
+			if err != nil {
+				t.Fatalf("Error in reading pruned file: %v\n", err)
+			}
+
+			got := normalizeWS(string(prunedContent))
+			want := normalizeWS(string(expected))
+
+			if got != want {
+				assert.Equal(t, want, got, "Mismatch in test case: %s", tc.Name())
+			}
+		})
 	}
-
-	output := string(prunedContent)
-
-	assert.Contains(t, output, ".used-class")
-	assert.Contains(t, output, "color: blue;")
-	assert.Contains(t, output, "margin: 10px;")
-	assert.Contains(t, output, ".another-used")
-
-	assert.NotContains(t, output, "color: red;")
-	assert.NotContains(t, output, ".unused-class")
-}
-
-func TestPruningWithAncestor(t *testing.T) {
-	files := map[string]string{
-		"nested.scss": `
-.parent {
-	padding: 20px;
-
-	.used-child {
-		color: red;
-		margin: auto;
-	}
-
-	.unused-child {
-		color: blue;
-	}
-}
-
-.unused-parent {
-	font-size: 28px;
-
-	.unused-child-two {
-		font-family: 'roboto';
-	}
-}
-		`,
-	}
-
-	tempDir := setUpTempDir(t, files)
-	targetPath := filepath.Join(tempDir, "nested.scss")
-
-	mockUsedClasses := map[string]bool{
-		".used-child": true,
-	}
-
-	err := resolver.PruneFile(targetPath, mockUsedClasses)
-	if err != nil {
-		t.Fatalf("Prune failed with error: %v", err)
-	}
-
-	prunedContent, err := os.ReadFile(targetPath)
-	if err != nil {
-		t.Fatalf("Error in reading pruned file: %v", err)
-	}
-
-	output := string(prunedContent)
-	assert.Contains(t, output, ".parent")
-	assert.Contains(t, output, ".used-child")
-	assert.NotContains(t, output, ".unused-parent")
-	assert.NotContains(t, output, ".unused-child")
-	assert.NotContains(t, output, ".unused-child-two")
-}
-
-func TestPruningWithAmpersand(t *testing.T) {
-	files := map[string]string{
-		"ampersand.scss": `
-.btn {
-	display: block;
-	&--active {
-		color: green;
-	}
-	&--disabled {
-		color: gray;
-	}
-}
-		`,
-	}
-
-	tempDir := setUpTempDir(t, files)
-	targetPath := filepath.Join(tempDir, "ampersand.scss")
-
-	mockUsedClasses := map[string]bool{
-		".btn--active": true,
-	}
-
-	err := resolver.PruneFile(targetPath, mockUsedClasses)
-	if err != nil {
-		t.Fatalf("Prune failed with error: %v\n", err)
-	}
-
-	prunedContent, err := os.ReadFile(targetPath)
-	if err != nil {
-		t.Fatalf("Error in reading pruned file: %v\n", err)
-	}
-
-	output := string(prunedContent)
-	assert.Contains(t, output, ".btn")
-	assert.Contains(t, output, "&--active")
-	assert.NotContains(t, output, "&--disabled")
 }

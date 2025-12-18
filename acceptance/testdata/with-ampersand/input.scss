@@ -1,0 +1,11 @@
+.btn {
+	display: block;
+
+	&--active {
+		color: green;
+	}
+
+	&--disabled {
+		color: gray;
+	}
+}

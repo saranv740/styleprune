@@ -1,0 +1,20 @@
+.parent {
+  padding: 20px;
+
+  .used-child {
+    color: red;
+    margin: auto;
+  }
+
+  .unused-child {
+    color: blue;
+  }
+}
+
+.unused-parent {
+  font-size: 28px;
+
+  .unused-child-two {
+    font-family: 'roboto';
+  }
+}
