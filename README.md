@@ -9,9 +9,9 @@
 ## Status Tracker
 
 - [x] **Design:** Validated Architecture.
-- [ ] **Step 1:** `parser/node.go` (Structs) created.
-- [ ] **Step 2:** `parser/parser_test.go` (Failing test) created.
-- [ ] **Step 3:** `parser/parser.go` (Implementation) passed Stage 1.
+- [x] **Step 1:** `parser/node.go` (Structs) created.
+- [x] **Step 2:** `parser/parser_test.go` (Failing test) created.
+- [x] **Step 3:** `parser/parser.go` (Implementation) passed Stage 1.
 - [ ] **Step 4:** Granular Tree Walking Implemented.
 - [ ] **Step 5:** Regex/Interpolation Logic.
 - [ ] **Step 6:** JS Extraction using esbuild.

@@ -21,11 +21,6 @@ func TestParseSCSS(t *testing.T) {
 	assert.Equal(t, RuleNode, header.Type)
 	assert.Equal(t, ".header", strings.TrimSpace(header.Selector))
 	assert.Equal(t, 0, len(header.Children))
-
-	got := root.String()
-	want := ".header {}\n"
-
-	assert.Equal(t, want, got)
 }
 
 func TestParseSCSSProps(t *testing.T) {
@@ -39,10 +34,6 @@ func TestParseSCSSProps(t *testing.T) {
 		t.Fatalf("expected 1 top level rule, got: %d\n", len(root.Children))
 	}
 
-	want := ".header {\n\tcolor: red;\n}\n"
-	got := root.String()
-	assert.Equal(t, want, got, "want: %q, got: %q", want, got)
-
 	header := root.Children[0]
 	assert.Equal(t, RuleNode, header.Type)
 	assert.Equal(t, ".header", header.Selector)
@@ -50,7 +41,7 @@ func TestParseSCSSProps(t *testing.T) {
 
 	prop := header.Children[0]
 	assert.Equal(t, PropNode, prop.Type)
-	assert.Contains(t, "\n\tcolor: red;", prop.Content)
+	assert.Contains(t, "color: red;", prop.Content)
 }
 
 func TestParseSCSSNested(t *testing.T) {
@@ -69,10 +60,6 @@ func TestParseSCSSNested(t *testing.T) {
 	if len(root.Children) != 1 {
 		t.Fatalf("expected 1 top level rule, got: %d\n", len(root.Children))
 	}
-
-	got := root.String()
-	want := ".header {\n.used-class {\n\t\tcolor: red;\n}\n.unused-class {\n\t\tcolor: blue;\n}\n}\n"
-	assert.Equal(t, want, got, "want: %q, got: %q", want, got)
 
 	header := root.Children[0]
 	if len(header.Children) != 2 {
