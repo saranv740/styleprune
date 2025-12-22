@@ -42,6 +42,7 @@ func (n *Node) String() string {
 
 	// If node is rule node render it inside braces like Selector { Children }
 	if n.Type == RuleNode || n.Type == AtRuleNode {
+		// If node again contains a child rule, add line break manually.
 		if len(n.Children) > 0 && n.Children[0].Type == RuleNode {
 			sb.WriteString(n.Selector + " {\n")
 		} else {

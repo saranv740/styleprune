@@ -55,7 +55,7 @@ func TestPrune(t *testing.T) {
 
 			// construct used classes map
 			usedClasses := make(map[string]bool)
-			for _, line := range strings.Split(string(usedRaw), "\n") {
+			for line := range strings.SplitSeq(string(usedRaw), "\n") {
 				trimmed := strings.TrimSpace(line)
 				if trimmed != "" {
 					usedClasses[trimmed] = true

@@ -41,7 +41,7 @@ func TestParseSCSSProps(t *testing.T) {
 
 	prop := header.Children[0]
 	assert.Equal(t, PropNode, prop.Type)
-	assert.Contains(t, "color: red;", prop.Content)
+	assert.Contains(t, prop.Content, "color: red;")
 }
 
 func TestParseSCSSNested(t *testing.T) {
@@ -67,4 +67,34 @@ func TestParseSCSSNested(t *testing.T) {
 	}
 
 	assert.Equal(t, RuleNode, header.Type)
+}
+
+func TestParseSCSSInterpolated(t *testing.T) {
+	rawScss := `.used-class {
+	color: red;
+	}
+	.btn-#{$theme} {
+		background: transparent;
+	}
+	`
+
+	root, err := ParseSCSS(strings.NewReader(rawScss))
+	assert.NoError(t, err)
+
+	if len(root.Children) != 2 {
+		t.Fatalf("expected 2 top level rules got %d\n", len(root.Children))
+	}
+
+	dynamicNode := root.Children[1]
+
+	assert.Equal(t, RuleNode, dynamicNode.Type)
+	assert.Equal(t, dynamicNode.IsVolatile, true)
+	assert.Contains(t, dynamicNode.Selector, ".btn-#{$theme}")
+
+	assert.Equal(t, len(dynamicNode.Children), 1)
+
+	dynamicNodeProp := dynamicNode.Children[0]
+
+	assert.Equal(t, dynamicNodeProp.Type, PropNode)
+	assert.Contains(t, dynamicNodeProp.Content, "background")
 }

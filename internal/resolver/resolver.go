@@ -71,8 +71,16 @@ func pruneNode(node *parser.Node, usedClasses map[string]bool) bool {
 	explicitlyUsed := usedClasses[fullSelector]
 	// the child is used so the class must be kept
 	structurallyNeeded := anyChildUsed
+	// the selector is dynamic
+	hasSafeGuard := node.IsVolatile
 
-	return explicitlyUsed || structurallyNeeded
+	/*
+		The child/node is kept when:
+		1. The class is explicitly used.
+		2. The child of the class is used
+		3. The class is interpolated dynamically (for safety)
+	*/
+	return explicitlyUsed || structurallyNeeded || hasSafeGuard
 }
 
 // buildFullSelector parses the selector that contains & by resolving the parent recursively.
