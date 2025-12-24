@@ -1,7 +1,9 @@
 # StylePrune: SCSS/CSS Dead Code Elimination Tool
 
 **Version:** 1.0.0
+
 **Language:** Go (Golang)
+
 **Primary Goal:** Statically analyze a mixed codebase (TSX, SCSS Modules, Global SCSS, Partials) to remove unused CSS rules without breaking the build.
 
 ---

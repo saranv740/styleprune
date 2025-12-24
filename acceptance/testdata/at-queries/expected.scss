@@ -1,0 +1,34 @@
+.btn {
+  display: block;
+}
+
+@media (max-width: 600px) {
+  .btn {
+    display: none;
+  }
+}
+
+@mixin flex-center {
+  display: flex;
+  justify-content: center;
+}
+
+@function double($n) {
+  @return $n * 2;
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+.used {
+  @include flex-center;
+  width: double(10px);
+  animation: fade 1s;
+}

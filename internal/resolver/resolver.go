@@ -54,7 +54,6 @@ func pruneNode(node *parser.Node, usedClasses map[string]bool) bool {
 				anyChildUsed = true
 			}
 		}
-
 	}
 
 	// update the node's children
@@ -72,7 +71,7 @@ func pruneNode(node *parser.Node, usedClasses map[string]bool) bool {
 	// the child is used so the class must be kept
 	structurallyNeeded := anyChildUsed
 	// the selector is dynamic
-	hasSafeGuard := node.IsVolatile
+	hasSafeGuard := node.IsVolatile || checkIsSafelistedChild(node)
 
 	/*
 		The child/node is kept when:
@@ -98,4 +97,24 @@ func buildFullSelector(node *parser.Node) string {
 
 	// else return a selector directly like .nav
 	return node.Selector
+}
+
+// checkIsSafelistedChild checks whether the current node is child of safelisted rules
+func checkIsSafelistedChild(node *parser.Node) bool {
+	if node.Parent == nil || node.Parent.Type == parser.RootNode {
+		return isSafelistedAtRule(node.Selector)
+	}
+
+	if isSafelistedAtRule(node.Selector) {
+		return true
+	}
+
+	return checkIsSafelistedChild(node.Parent)
+}
+
+func isSafelistedAtRule(selector string) bool {
+	return strings.HasPrefix(selector, "@keyframes") ||
+		strings.HasPrefix(selector, "@mixin") ||
+		strings.HasPrefix(selector, "@font-face") ||
+		strings.HasPrefix(selector, "@function")
 }

@@ -88,13 +88,31 @@ func TestParseSCSSInterpolated(t *testing.T) {
 	dynamicNode := root.Children[1]
 
 	assert.Equal(t, RuleNode, dynamicNode.Type)
-	assert.Equal(t, dynamicNode.IsVolatile, true)
+	assert.Equal(t, true, dynamicNode.IsVolatile)
 	assert.Contains(t, dynamicNode.Selector, ".btn-#{$theme}")
 
-	assert.Equal(t, len(dynamicNode.Children), 1)
+	assert.Equal(t, 1, len(dynamicNode.Children))
 
 	dynamicNodeProp := dynamicNode.Children[0]
 
-	assert.Equal(t, dynamicNodeProp.Type, PropNode)
+	assert.Equal(t, PropNode, dynamicNodeProp.Type)
 	assert.Contains(t, dynamicNodeProp.Content, "background")
+}
+
+func TestParseSCSSAtRule(t *testing.T) {
+	rawScss := `@media screen and (max-width: 600px) {
+	.btn {
+		color: red;
+	}
+}`
+	root, err := ParseSCSS(strings.NewReader(rawScss))
+	assert.NoError(t, err)
+
+	if len(root.Children) != 1 {
+		t.Fatalf("expected 1 top level rule, got %d\n", len(root.Children))
+	}
+
+	child := root.Children[0]
+	assert.Equal(t, AtRuleNode, child.Type)
+	assert.Equal(t, false, child.IsVolatile)
 }

@@ -50,10 +50,16 @@ loop:
 
 			// Else it's a selector. So, construct the node and continue to it's children
 			textBuf.Reset()
+			nodeType := RuleNode
+			// if the selector starts with @ change the type to AtRuleNode
+			if strings.HasPrefix(selector, "@") {
+				nodeType = AtRuleNode
+			}
 
 			isVolatile := strings.Contains(selector, "#{")
+
 			ruleNode := &Node{
-				Type:       RuleNode,
+				Type:       nodeType,
 				Parent:     current,
 				Selector:   selector,
 				IsVolatile: isVolatile,
