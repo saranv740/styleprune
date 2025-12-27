@@ -25,7 +25,7 @@ func PruneFile(path string, usedClasses map[string]bool) error {
 	}
 
 	// remove unused classes
-	pruneNode(root, usedClasses)
+	pruneNode(root, usedClasses, false)
 	fmt.Println("root ", root)
 
 	// write back to the file
@@ -33,7 +33,11 @@ func PruneFile(path string, usedClasses map[string]bool) error {
 }
 
 // pruneNode modifies the node's children, also returns true is any of the node's children is used
-func pruneNode(node *parser.Node, usedClasses map[string]bool) bool {
+func pruneNode(node *parser.Node, usedClasses map[string]bool, keepNode bool) bool {
+	if keepNode {
+		return true
+	}
+
 	// If node is property it is kept, e.g, padding: 20px
 	if node.Type == parser.PropNode {
 		return true
@@ -43,8 +47,8 @@ func pruneNode(node *parser.Node, usedClasses map[string]bool) bool {
 	anyChildUsed := false
 
 	for _, ch := range node.Children {
-		// If it's a rule check whether it is used.
-		childIsKept := pruneNode(ch, usedClasses)
+		// If it's a rule check whether it is used, keep the children if the current node is an at-rule
+		childIsKept := pruneNode(ch, usedClasses, isSafelistedAtRule(node.Selector))
 
 		if childIsKept {
 			keptChildren = append(keptChildren, ch)
@@ -70,8 +74,8 @@ func pruneNode(node *parser.Node, usedClasses map[string]bool) bool {
 	explicitlyUsed := usedClasses[fullSelector]
 	// the child is used so the class must be kept
 	structurallyNeeded := anyChildUsed
-	// the selector is dynamic
-	hasSafeGuard := node.IsVolatile || checkIsSafelistedChild(node)
+	// the selector is dynamic or an at-rule
+	hasSafeGuard := node.IsVolatile || isSafelistedAtRule(node.Selector)
 
 	/*
 		The child/node is kept when:
@@ -97,19 +101,6 @@ func buildFullSelector(node *parser.Node) string {
 
 	// else return a selector directly like .nav
 	return node.Selector
-}
-
-// checkIsSafelistedChild checks whether the current node is child of safelisted rules
-func checkIsSafelistedChild(node *parser.Node) bool {
-	if node.Parent == nil || node.Parent.Type == parser.RootNode {
-		return isSafelistedAtRule(node.Selector)
-	}
-
-	if isSafelistedAtRule(node.Selector) {
-		return true
-	}
-
-	return checkIsSafelistedChild(node.Parent)
 }
 
 func isSafelistedAtRule(selector string) bool {

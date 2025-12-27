@@ -8,6 +8,12 @@
   }
 }
 
+@mixin my-mixin {
+  .nested-rule {
+    color: red;
+  }
+}
+
 @mixin flex-center {
   display: flex;
   justify-content: center;

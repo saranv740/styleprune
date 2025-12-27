@@ -16,6 +16,12 @@
   color: blue;
 }
 
+@mixin my-mixin {
+  .nested-rule {
+    color: red;
+  }
+}
+
 @mixin flex-center {
   display: flex;
   justify-content: center;
@@ -39,8 +45,4 @@
   @include flex-center;
   width: double(10px);
   animation: fade 1s;
-}
-
-.unused {
-  color: red;
 }
