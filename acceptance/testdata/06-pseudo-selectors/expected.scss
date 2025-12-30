@@ -1,0 +1,15 @@
+.btn {
+  color: white;
+
+  &:hover {
+    color: blue;
+  }
+
+  &::before {
+    content: "icon";
+  }
+
+  &:active {
+    transform: scale(0.9);
+  }
+}

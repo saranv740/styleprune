@@ -70,8 +70,13 @@ func pruneNode(node *parser.Node, usedClasses map[string]bool, keepNode bool) bo
 
 	// build the selector if it contains '&'
 	fullSelector := buildFullSelector(node)
+	// build base selector to extract class from pseudo-selectors eg: button:after
+	baseSelector := fullSelector
+	if colonIdx := strings.Index(fullSelector, ":"); colonIdx != -1 {
+		baseSelector = fullSelector[:colonIdx]
+	}
 	// the class itself is directly used
-	explicitlyUsed := usedClasses[fullSelector]
+	explicitlyUsed := usedClasses[fullSelector] || usedClasses[baseSelector]
 	// the child is used so the class must be kept
 	structurallyNeeded := anyChildUsed
 	// the selector is dynamic or an at-rule
