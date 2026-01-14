@@ -1,0 +1,4 @@
+{
+	"input": "src/Button/index.scss",
+	"expected": "src/Button/expected.scss"
+}

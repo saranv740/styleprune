@@ -1,8 +1,8 @@
 package resolver
 
 import (
-	"fmt"
 	"os"
+	"regexp"
 	"strings"
 
 	"github.com/saranv740/internal/parser"
@@ -26,7 +26,6 @@ func PruneFile(path string, usedClasses map[string]bool) error {
 
 	// remove unused classes
 	pruneNode(root, usedClasses, false)
-	fmt.Println("root ", root)
 
 	// write back to the file
 	return os.WriteFile(path, []byte(root.String()), 0644)
@@ -70,13 +69,7 @@ func pruneNode(node *parser.Node, usedClasses map[string]bool, keepNode bool) bo
 
 	// build the selector if it contains '&'
 	fullSelector := buildFullSelector(node)
-	// build base selector to extract class from pseudo-selectors eg: button:after
-	baseSelector := fullSelector
-	if colonIdx := strings.Index(fullSelector, ":"); colonIdx != -1 {
-		baseSelector = fullSelector[:colonIdx]
-	}
-	// the class itself is directly used
-	explicitlyUsed := usedClasses[fullSelector] || usedClasses[baseSelector]
+	explicitlyUsed := isSelectorMatched(fullSelector, usedClasses)
 	// the child is used so the class must be kept
 	structurallyNeeded := anyChildUsed
 	// the selector is dynamic or an at-rule
@@ -113,4 +106,38 @@ func isSafelistedAtRule(selector string) bool {
 		strings.HasPrefix(selector, "@mixin") ||
 		strings.HasPrefix(selector, "@font-face") ||
 		strings.HasPrefix(selector, "@function")
+}
+
+func isSelectorMatched(selector string, usedClasses map[string]bool) bool {
+	// Handle multiple selectors separated by comma (e.g., .btn, .link)
+	parts := strings.SplitSeq(selector, ",")
+	for part := range parts {
+		if isSingleSelectorMatched(strings.TrimSpace(part), usedClasses) {
+			return true
+		}
+	}
+	return false
+}
+
+var classRegex = regexp.MustCompile(`\.([a-zA-Z0-9_-]+)`)
+
+func isSingleSelectorMatched(selector string, usedClasses map[string]bool) bool {
+	matches := classRegex.FindAllStringSubmatch(selector, -1)
+
+	// SAFETY RULE: If there are no classes in the selector (e.g., "div", "h1", ">")
+	// we keep it because our current scanner only tracks classes.
+	if len(matches) == 0 {
+		return true
+	}
+
+	// LOGICAL AND: All classes found in this specific selector MUST be in the map.
+	// For ".container.active", both "container" and "active" must be used.
+	for _, m := range matches {
+		className := m[1]
+		if !usedClasses[className] {
+			return false
+		}
+	}
+
+	return true
 }
