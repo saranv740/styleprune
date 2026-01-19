@@ -134,7 +134,7 @@ func (s *Scanner) GetUsedClasses(target string, isGlobal bool) map[string]bool {
 	var filesToScan []string
 
 	if isGlobal {
-		// TODO: get all files
+		filesToScan = s.AllSourceFiles
 	} else {
 		filesToScan = s.Graph[target]
 	}
@@ -163,8 +163,7 @@ func (s *Scanner) extractGreedyClasses(content string, usedClasses map[string]bo
 			continue
 		}
 
-		parts := strings.Fields(val)
-		for _, part := range parts {
+		for part := range strings.FieldsSeq(val) {
 			usedClasses[part] = true
 		}
 	}
