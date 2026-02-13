@@ -152,11 +152,14 @@ func (s *Scanner) GetUsedClasses(target string, isGlobal bool) map[string]bool {
 }
 
 func (s *Scanner) extractGreedyClasses(content string, usedClasses map[string]bool) {
-	re := regexp.MustCompile(`['"]([^'"]+)['"]`)
+	re := regexp.MustCompile(`['"]([^'"]*?)['"]`)
 	matches := re.FindAllStringSubmatch(content, -1)
 
 	for _, match := range matches {
 		val := match[1]
+		if val == "" {
+			continue
+		}
 		// FILTER: Ignore strings that look like file imports
 		// If it has a slash or ends in .scss/.css, it's an import, not a class
 		if strings.Contains(val, "/") || strings.HasSuffix(val, ".scss") || strings.HasSuffix(val, ".css") {

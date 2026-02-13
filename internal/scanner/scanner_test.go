@@ -80,7 +80,7 @@ func TestBuildGraph(t *testing.T) {
 	tsxPath := filepath.Join(tmp, "components", "Button.tsx")
 	os.WriteFile(tsxPath, []byte(`
 		import styles from "../styles/btn.scss";
-		import "./local.css";
+		import "./local.module.css";
 		const x = "node_modules/some/path.scss"; // Should NOT be picked up as an import
 	`), 0644)
 
@@ -116,7 +116,7 @@ func TestBuildGraph(t *testing.T) {
 	})
 
 	t.Run("Handles multiple imports in one file", func(t *testing.T) {
-		localCSS := filepath.Join(tmp, "components", "local.css")
+		localCSS := filepath.Join(tmp, "components", "local.module.css")
 		if _, ok := s.Graph[localCSS]; !ok {
 			t.Errorf("Expected local.css to be tracked in graph")
 		}
